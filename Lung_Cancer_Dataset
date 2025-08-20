@@ -1,0 +1,97 @@
+# Lung Cancer Dataset 
+
+import pandas as pd
+import numpy as np
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.impute import SimpleImputer
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.decomposition import PCA
+from sklearn.metrics import classification_report, confusion_matrix, accuracy_score
+
+# 1. Load Dataset
+from google.colab import files
+uploaded = files.upload()
+
+df = pd.read_csv("Lung_Cancer_dataset.csv")
+
+print("Dataset Shape:", df.shape)
+print("\nFirst 5 rows:\n", df.head())
+
+# 2. Preprocessing
+
+X = df.drop("Result", axis=1)   # Features
+y = df["Result"]                # Target
+
+categorical_cols = ["Name", "Surname"]
+numerical_cols = ["Age", "Smokes", "AreaQ", "Alkhol"]
+
+categorical_pipeline = Pipeline(steps=[
+    ("imputer", SimpleImputer(strategy="most_frequent")),
+    ("encoder", OneHotEncoder(handle_unknown="ignore", sparse_output=False))  
+    # this will usedense output for PCA compatibility
+])
+
+numerical_pipeline = Pipeline(steps=[
+    ("imputer", SimpleImputer(strategy="mean")),
+    ("scaler", StandardScaler())
+])
+
+preprocessor = ColumnTransformer(transformers=[
+    ("cat", categorical_pipeline, categorical_cols),
+    ("num", numerical_pipeline, numerical_cols)
+])
+
+# 3. Train/Test Split
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+
+# 4. Baseline Decision Tree
+dt_clf = Pipeline(steps=[
+    ("preprocessor", preprocessor),
+    ("classifier", DecisionTreeClassifier(random_state=42))
+])
+
+dt_clf.fit(X_train, y_train)
+
+y_pred = dt_clf.predict(X_test)
+print("\n===== Baseline Decision Tree =====")
+print("\nClassification Report:\n", classification_report(y_test, y_pred))
+print("Confusion Matrix:\n", confusion_matrix(y_test, y_pred))
+print("Accuracy:", accuracy_score(y_test, y_pred))
+
+# 5. Feature Importances
+
+ohe = dt_clf.named_steps["preprocessor"].named_transformers_["cat"].named_steps["encoder"]
+encoded_cat_features = list(ohe.get_feature_names_out(categorical_cols))
+numeric_features = numerical_cols
+feature_names = encoded_cat_features + numeric_features
+
+importances = dt_clf.named_steps["classifier"].feature_importances_
+feat_imp = pd.Series(importances, index=feature_names[:len(importances)]).sort_values(ascending=False)
+
+print("\nTop 10 Important Features (Baseline DT):\n", feat_imp.head(10))
+
+# 6. PCA + Decision Tree
+
+pca_pipeline = Pipeline(steps=[
+    ("preprocessor", preprocessor),
+    ("pca", PCA(n_components=0.95, svd_solver="full", random_state=42)), 
+    ("classifier", DecisionTreeClassifier(random_state=42))
+])
+
+pca_pipeline.fit(X_train, y_train)
+y_pred_pca = pca_pipeline.predict(X_test)
+
+print("\n===== Decision Tree with PCA (95% Variance) =====")
+print("\nClassification Report:\n", classification_report(y_test, y_pred_pca))
+print("Confusion Matrix:\n", confusion_matrix(y_test, y_pred_pca))
+print("Accuracy:", accuracy_score(y_test, y_pred_pca))
+
+# 7. Compare Results
+print("\n===== Comparison =====")
+print("Baseline DT Accuracy:", accuracy_score(y_test, y_pred))
+print("PCA + DT Accuracy:", accuracy_score(y_test, y_pred_pca))
